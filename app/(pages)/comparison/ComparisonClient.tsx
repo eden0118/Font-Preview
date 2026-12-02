@@ -38,6 +38,7 @@ export default function ComparisonClient() {
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!validateFile(file)) {

@@ -14,7 +14,7 @@
  */
 
 import { parse } from 'opentype.js';
-import { FontDefinition } from './types';
+import type { FontAnalysis, TextCoverageInfo } from './types';
 import {
   GLYPH_BASE,
   GLYPH_CANTONESE,
@@ -272,10 +272,12 @@ const checkBlock = (font: any, charString: string) => {
  * 6. 收集並整理缺字列表
  *
  * @param file - 字型檔案 (TTF/OTF/WOFF/WOFF2)
- * @returns Promise<FontDefinition> 字型定義物件，包含覆蓋率、缺字列表等
+ * @returns 分析結果及供預覽重用的檔案內容
  * @throws Error 如果檔案格式不正確或解析失敗
  */
-export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
+export const analyzeFontFile = (
+  file: File
+): Promise<{ analysis: FontAnalysis; buffer: ArrayBuffer }> =>
   new Promise((resolve, reject) => {
     // 驗證文件大小
     try {
@@ -436,9 +438,6 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
         let missingCoreOnlyCount = 0;
         const coreCharSet = new Set(TIER_CORE_TC.split(''));
 
-        // ★ 新增：收集所有支援的字符（不只是繁體）
-        const supportedCharsArray: string[] = [];
-
         for (const char of ALL_TC_CHARS_SET) {
           if (!hasGlyph(font, char)) {
             missingChars.push(char);
@@ -454,9 +453,6 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
               missingCoreOnlyChars.push(char);
               missingCoreOnlyCount++; // ★ 只計算 CORE 缺字
             }
-          } else {
-            // ★ 新增：收集所有支援的字符
-            supportedCharsArray.push(char);
           }
         }
 
@@ -479,8 +475,6 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
         for (const char of punctFullCharsSet) {
           if (!hasGlyph(font, char)) {
             missingPunctuationFull.push(char);
-          } else {
-            supportedCharsArray.push(char); // 將支援的標點符號加入 supportedChars
           }
         }
 
@@ -488,23 +482,15 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
         for (const char of punctHalfCharsSet) {
           if (!hasGlyph(font, char)) {
             missingPunctuationHalf.push(char);
-          } else {
-            supportedCharsArray.push(char); // 將支援的標點符號加入 supportedChars
           }
         }
 
-        // --- 4.6. 收集支援的英文字母和數字 ---
-        const enCharsSet = new Set(TIER_EN_BASIC.split(''));
-        for (const char of enCharsSet) {
-          if (hasGlyph(font, char)) {
-            supportedCharsArray.push(char);
-          }
-        }
+        // 保留 cmap 即可查詢完整字集，不必讓快取持有已解析的字形輪廓。
+        const glyphIndexMap: Record<number, number> = font.tables.cmap.glyphIndexMap;
 
         // --- 5. 輸出 ---
-        const fontDef: FontDefinition = {
+        const analysis: FontAnalysis = {
           name: fontName,
-          family: fontName,
           tags: Array.from(tags) as any,
           coverage: {
             en: Math.round(statsEN.rate * 100),
@@ -517,7 +503,7 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
           glyphCount: font.glyphs.length,
           isCustom: true,
           description: descriptions.join(' | '),
-          supportedChars: supportedCharsArray.join(''), // ★ 新增：所有支援的字符
+          supportsCharacter: (char) => (glyphIndexMap[char.codePointAt(0) ?? -1] ?? 0) > 0,
           missingTCChars: missingChars.join(''), // 全部缺字（用於內部統計）
           missingEssentialChars: missingEssentialChars.join(''), // ★ 新增：只顯示 ESSENTIAL 缺字的具體字符
           missingCoreOnlyChars: missingCoreOnlyChars.join(''), // 核心層級的缺字（用於警告判定）
@@ -528,7 +514,7 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
           totalCoreCharsChecked: coreCharCount, // ★ GLYPH_BASE 字符數（用於覆蓋率分母）
         };
 
-        resolve(fontDef);
+        resolve({ analysis, buffer });
       } catch (err) {
         console.error(err);
         reject(err);
@@ -538,37 +524,6 @@ export const analyzeFontFile = (file: File): Promise<FontDefinition> =>
     reader.readAsArrayBuffer(file);
   });
 
-/**
- * 將字型載入至瀏覽器 DOM
- * 使 CSS @font-face 可以使用該字型進行渲染
- *
- * @param fontName - 字型名稱（用於 CSS 引用）
- * @param data - 字型檔案的二進位資料
- */
-export const loadFontFace = async (fontName: string, data: ArrayBuffer): Promise<void> => {
-  const fontFace = new FontFace(fontName, data);
-  await fontFace.load();
-  document.fonts.add(fontFace);
-};
-
-/**
- * 從瀏覽器 DOM 移除指定的字型
- * 釋放記憶體並避免字型衝突
- *
- * @param fontName - 要移除的字型名稱
- */
-export const removeFontFace = (fontName: string): void => {
-  try {
-    const fontsToDelete: FontFace[] = [];
-    document.fonts.forEach((font) => {
-      if (font.family === fontName) fontsToDelete.push(font);
-    });
-    fontsToDelete.forEach((font) => document.fonts.delete(font));
-  } catch (e) {
-    console.warn('Failed to remove font:', fontName, e);
-  }
-};
-
 // ============================================================================
 // 5. 文字覆蓋率檢測 (Text Coverage Checking)
 // ============================================================================
@@ -576,38 +531,22 @@ export const removeFontFace = (fontName: string): void => {
 // 用於預覽時動態檢測使用者輸入的文字中，有多少字符
 // 在目前選擇的字型中無法顯示
 
-/**
- * 檢查文字在指定字型中的覆蓋率
- * 用於預覽效果和缺字視覺化
- *
- * @param font - OpenType 字型物件
- * @param text - 要檢查的文字
- * @returns { rate: 覆蓋率 0-1, missing: 缺失的唯一字符 }
- */
-export const checkTextCoverage = (font: any, text: string): { rate: number; missing: string[] } => {
-  const chars = Array.from(text);
-  const missing: string[] = [];
+/** 以字型本身的字元映射檢查預覽文字，忽略空白並保留缺字的出現順序。 */
+export const checkTextCoverage = (font: FontAnalysis, text: string): TextCoverageInfo => {
+  const missing = new Set<string>();
+  let total = 0;
   let covered = 0;
 
-  for (const char of chars) {
-    /**
-     * 跳過空格和換行符
-     * 這些不應該被計入覆蓋率計算
-     */
-    if (/\s/.test(char)) {
-      continue;
-    }
-
-    if (hasGlyph(font, char)) {
-      covered++;
-    } else {
-      missing.push(char);
-    }
+  for (const char of text) {
+    if (/\s/.test(char)) continue;
+    total++;
+    if (font.supportsCharacter(char)) covered++;
+    else missing.add(char);
   }
 
-  const total = chars.filter((c) => !/\s/.test(c)).length;
   return {
-    rate: total > 0 ? covered / total : 1,
-    missing: Array.from(new Set(missing)), // 去重：只保留唯一字符
+    coverage: total > 0 ? Math.round((covered / total) * 100) : 100,
+    total,
+    missing: [...missing],
   };
 };

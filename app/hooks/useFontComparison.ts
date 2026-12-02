@@ -5,7 +5,7 @@
  * - 管理最多 3 個字型的比較插槽
  * - 逐個分析上傳的字型
  * - 動態載入多個字型至瀏覽器
- * - 支援字型移除和替換
+ * - 支援字型移除
  *
  * 狀態：
  * - comparisonSlots: 3 個比較插槽的字型陣列
@@ -17,7 +17,7 @@
  * - 快速判斷哪個字型最適合繁體中文
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useFontFileProcessing } from './useFontFileProcessing';
 import { FontDefinition } from '@/lib/types';
 
@@ -39,59 +39,52 @@ export const useFontComparison = (initialSlots: ComparisonSlot[] = []) => {
   const [analysingId, setAnalysingId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  const busyRef = useRef(false);
+
   const { processAndLoadFont, cleanupFont } = useFontFileProcessing();
 
   const processFont = useCallback(
     async (file: File) => {
+      if (busyRef.current) return;
+      const emptySlot = comparisonSlots.find((item) => item.font === null);
+      if (!emptySlot) {
+        setUploadError('比較欄位已滿，請先移除一個字型。');
+        return;
+      }
+
+      busyRef.current = true;
       setAnalysingId('main');
       setUploadError(null);
 
       try {
-        // 使用共享 Hook 處理字型
-        const fontDef = await processAndLoadFont(file);
-
-        setComparisonSlots((prev) => {
-          const emptySlot = prev.find((item) => item.font === null);
-          if (emptySlot) {
-            return prev.map((item) =>
-              item.id === emptySlot.id ? { ...item, font: fontDef } : item
-            );
-          }
-          return prev;
-        });
+        const { font } = await processAndLoadFont(file);
+        setComparisonSlots((prev) =>
+          prev.map((item) => (item.id === emptySlot.id ? { ...item, font } : item))
+        );
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         console.error(err);
         const errorMessage =
           err instanceof Error ? err.message : '字型檔案解析失敗。請嘗試其他 TTF/OTF/WOFF 檔案。';
         setUploadError(errorMessage);
       } finally {
+        busyRef.current = false;
         setAnalysingId(null);
       }
     },
-    [processAndLoadFont]
+    [comparisonSlots, processAndLoadFont]
   );
 
   const removeFont = useCallback(
     (slotId: string) => {
-      setComparisonSlots((prev) => {
-        const fontToRemove = prev.find((item) => item.id === slotId)?.font;
-        // 清理字體資源
-        cleanupFont(fontToRemove || null);
-        return prev.map((item) => (item.id === slotId ? { ...item, font: null } : item));
-      });
+      cleanupFont(comparisonSlots.find((item) => item.id === slotId)?.font ?? null);
+      setComparisonSlots((prev) =>
+        prev.map((item) => (item.id === slotId ? { ...item, font: null } : item))
+      );
+      setUploadError(null);
     },
-    [cleanupFont]
+    [comparisonSlots, cleanupFont]
   );
-
-  const clearAll = useCallback(() => {
-    // 清理所有字體資源
-    setComparisonSlots((prev) => {
-      prev.forEach((slot) => {
-        cleanupFont(slot.font);
-      });
-      return prev.map((item) => ({ ...item, font: null }));
-    });
-  }, [cleanupFont]);
 
   return {
     comparisonSlots,
@@ -99,6 +92,5 @@ export const useFontComparison = (initialSlots: ComparisonSlot[] = []) => {
     uploadError,
     processFont,
     removeFont,
-    clearAll,
   };
 };

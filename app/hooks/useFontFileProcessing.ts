@@ -1,66 +1,50 @@
-/**
- * useFontFileProcessing Hook - 共享的字型檔案處理邏輯
- *
- * 目的：
- * - 統一 useFontAnalysis 和 useFontComparison 的字型處理流程
- * - 減少代碼重複
- * - 集中管理字型資源的生命週期
- *
- * 功能：
- * - 分析字型檔案
- * - 動態加載字型至瀏覽器
- * - 清理字型資源
- */
+import { useCallback, useEffect, useRef } from 'react';
+import { analyzeFontFile } from '@/lib/fontHelper';
+import type { FontAnalysis, FontDefinition } from '@/lib/types';
 
-import { useCallback } from 'react';
-import { analyzeFontFile, loadFontFace, removeFontFace } from '@/lib/fontHelper';
-import { FontDefinition } from '@/lib/types';
+let nextPreviewId = 0;
 
 export const useFontFileProcessing = () => {
-  /**
-   * 處理並加載字型檔案
-   * @param file - 上傳的字型檔案
-   * @returns 分析後的字型定義
-   */
-  const processAndLoadFont = useCallback(async (file: File): Promise<FontDefinition> => {
-    // 1. 分析字型檔案
-    const fontDef = await analyzeFontFile(file);
+  const facesRef = useRef(new Map<string, FontFace>());
+  const lifetimeRef = useRef(0);
 
-    // 2. 讀取檔案 buffer
-    const buffer = await file.arrayBuffer();
+  useEffect(() => {
+    const faces = facesRef.current;
 
-    // 3. 動態加載到瀏覽器
-    await loadFontFace(fontDef.family, buffer);
-
-    return fontDef;
+    return () => {
+      lifetimeRef.current++;
+      for (const face of faces.values()) document.fonts.delete(face);
+      faces.clear();
+    };
   }, []);
 
-  /**
-   * 清理字型資源
-   * @param font - 要清理的字型定義
-   */
-  const cleanupFont = useCallback((font: FontDefinition | null) => {
-    if (font) {
-      removeFontFace(font.family);
+  const processAndLoadFont = useCallback(async (file: File, cached?: FontAnalysis) => {
+    const lifetime = lifetimeRef.current;
+    const { analysis, buffer } = cached
+      ? { analysis: cached, buffer: await file.arrayBuffer() }
+      : await analyzeFontFile(file);
+
+    // 原始字族名稱僅用於顯示。每次註冊使用獨立的 CSS 字族名稱。
+    const family = `fontflow-preview-${++nextPreviewId}`;
+    const face = await new FontFace(family, buffer).load();
+
+    if (lifetime !== lifetimeRef.current) {
+      throw new DOMException('字型預覽已關閉', 'AbortError');
     }
+
+    document.fonts.add(face);
+    facesRef.current.set(family, face);
+    return { analysis, font: { ...analysis, family } satisfies FontDefinition };
   }, []);
 
-  /**
-   * 批量清理多個字型資源
-   * @param fonts - 字型陣列
-   */
-  const cleanupFonts = useCallback(
-    (fonts: (FontDefinition | null)[]) => {
-      fonts.forEach((font) => {
-        cleanupFont(font);
-      });
-    },
-    [cleanupFont]
-  );
+  const cleanupFont = useCallback((font: FontDefinition | null) => {
+    if (!font) return;
+    const face = facesRef.current.get(font.family);
+    if (!face) return;
 
-  return {
-    processAndLoadFont,
-    cleanupFont,
-    cleanupFonts,
-  };
+    document.fonts.delete(face);
+    facesRef.current.delete(font.family);
+  }, []);
+
+  return { processAndLoadFont, cleanupFont };
 };

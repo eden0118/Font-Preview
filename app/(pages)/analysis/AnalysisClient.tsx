@@ -26,7 +26,7 @@ import { PreviewTextPanel } from '../../components/Preview/PreviewTextPanel';
 
 export default function AnalysisClient() {
   const [showMethodology, setShowMethodology] = React.useState(false);
-  const { currentFont, isAnalyzing, uploadError, processFont, clearFont } = useFontAnalysis();
+  const { currentFont, isAnalyzing, uploadError, processFont } = useFontAnalysis();
   const {
     settings,
     inputText,
@@ -47,6 +47,7 @@ export default function AnalysisClient() {
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!validateFile(file)) {
@@ -121,11 +122,6 @@ export default function AnalysisClient() {
             onBgColorChange={updateBgColor}
             onReset={resetSettings}
             onResetDefault={resetToDefault}
-            hasGlyphFunc={
-              currentFont?.supportedChars
-                ? (char: string) => currentFont.supportedChars!.includes(char)
-                : undefined
-            }
           >
             {/* Preview Card */}
             <PreviewCard
