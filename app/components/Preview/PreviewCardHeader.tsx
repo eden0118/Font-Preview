@@ -36,19 +36,17 @@ export const PreviewCardHeader: React.FC<PreviewCardHeaderProps> = ({
         </p>
       </div>
 
-      {coverageInfo && coverageInfo.coverage < 100 && (
+      {coverageInfo && coverageInfo.missing.length > 0 && (
         <div className="mt-2 space-y-1 text-xs sm:mt-0">
           {coverageInfo.coverage < 80 && (
             <p className="text-xs text-amber-700">
               ⚠️ 預覽文字覆蓋率 {coverageInfo.coverage}%，有缺字
             </p>
           )}
-          {coverageInfo.missing && coverageInfo.missing.length > 0 && (
-            <p className="text-xs text-stone-600">
-              缺字: {coverageInfo.missing.slice(0, 10).join('')}
-              {coverageInfo.missing.length > 10 ? '...' : ''}
-            </p>
-          )}
+          <p className="text-xs text-stone-600">
+            缺字: {coverageInfo.missing.slice(0, 10).join('')}
+            {coverageInfo.missing.length > 10 ? '...' : ''}
+          </p>
         </div>
       )}
     </div>

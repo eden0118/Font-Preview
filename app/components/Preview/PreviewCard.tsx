@@ -35,38 +35,10 @@ export const PreviewCard: React.FC<PreviewCardProps> = ({
   fontSize,
 }) => {
   // 計算預覽文字的實際覆蓋率
-  const textCoverageInfo = useMemo(() => {
-    if (!font || !text || !font.supportedChars) return null;
-
-    try {
-      // 直接檢查支援的字符列表
-      const chars = Array.from(text);
-      let supported = 0;
-      const missing: string[] = [];
-
-      for (const char of chars) {
-        if (/\s/.test(char)) continue; // 跳過空格和換行
-
-        if (font.supportedChars.includes(char)) {
-          supported++;
-        } else {
-          missing.push(char);
-        }
-      }
-
-      const nonSpaceCount = chars.filter((c) => !/\s/.test(c)).length;
-      const coverage = nonSpaceCount > 0 ? (supported / nonSpaceCount) * 100 : 100;
-
-      return {
-        coverage: Math.round(coverage),
-        total: nonSpaceCount,
-        missing: Array.from(new Set(missing)),
-      };
-    } catch (e) {
-      console.warn('Failed to check text coverage:', e);
-      return null;
-    }
-  }, [font, text]);
+  const textCoverageInfo = useMemo(
+    () => (font && text ? checkTextCoverage(font, text) : null),
+    [font, text]
+  );
 
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-100 bg-white shadow-sm">

@@ -15,10 +15,10 @@
  */
 
 import { useCallback, useRef, useMemo } from 'react';
-import { FontDefinition } from '@/lib/types';
+import { FontAnalysis } from '@/lib/types';
 
 interface CachedFontEntry {
-  fontDef: FontDefinition;
+  fontDef: FontAnalysis;
   timestamp: number;
 }
 
@@ -45,7 +45,7 @@ export const useFontCache = (config: FontCacheConfig = {}) => {
    * 從快取獲取字型
    */
   const getCachedFont = useCallback(
-    (file: File): FontDefinition | null => {
+    (file: File): FontAnalysis | null => {
       const hash = generateFileHash(file);
       const entry = cacheRef.current.get(hash);
 
@@ -66,7 +66,7 @@ export const useFontCache = (config: FontCacheConfig = {}) => {
    * 快取字型分析結果
    */
   const setFontCache = useCallback(
-    (file: File, fontDef: FontDefinition): void => {
+    (file: File, fontDef: FontAnalysis): void => {
       const hash = generateFileHash(file);
 
       // 如果已存在，先刪除（實現 LRU 最近使用）

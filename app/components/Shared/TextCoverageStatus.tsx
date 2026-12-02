@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { AlertCircle } from 'lucide-react';
+import { checkTextCoverage } from '@/lib/fontHelper';
 import { FontDefinition } from '@/lib/types';
 
 interface TextCoverageStatusProps {
@@ -13,44 +14,11 @@ interface TextCoverageStatusProps {
   text: string;
 }
 
-interface CoverageInfo {
-  coverage: number;
-  total: number;
-  missing: string[];
-}
-
 export const TextCoverageStatus: React.FC<TextCoverageStatusProps> = ({ font, text }) => {
-  const textCoverageInfo = React.useMemo(() => {
-    if (!font || !text || !font.supportedChars) return null;
-
-    try {
-      const chars = Array.from(text);
-      let supported = 0;
-      const missing: string[] = [];
-
-      for (const char of chars) {
-        if (/\s/.test(char)) continue;
-
-        if (font.supportedChars.includes(char)) {
-          supported++;
-        } else {
-          missing.push(char);
-        }
-      }
-
-      const nonSpaceCount = chars.filter((c) => !/\s/.test(c)).length;
-      const coverage = nonSpaceCount > 0 ? (supported / nonSpaceCount) * 100 : 100;
-
-      return {
-        coverage: Math.round(coverage),
-        total: nonSpaceCount,
-        missing: Array.from(new Set(missing)),
-      };
-    } catch (e) {
-      console.warn('Failed to check text coverage:', e);
-      return null;
-    }
-  }, [font, text]);
+  const textCoverageInfo = React.useMemo(
+    () => (font && text ? checkTextCoverage(font, text) : null),
+    [font, text]
+  );
 
   if (!textCoverageInfo) return null;
 

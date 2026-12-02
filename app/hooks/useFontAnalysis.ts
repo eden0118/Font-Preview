@@ -14,10 +14,9 @@
  *
  * 方法：
  * - processFont: 接收 File，執行分析並載入
- * - clearFont: 清除目前字型並釋放資源
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useFontFileProcessing } from './useFontFileProcessing';
 import { useFontCache } from './useFontCache';
 import { trackEvent, trackPerformance, trackError } from '@/lib/analytics';
@@ -28,11 +27,15 @@ export const useFontAnalysis = () => {
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  const busyRef = useRef(false);
+
   const { processAndLoadFont, cleanupFont } = useFontFileProcessing();
   const { getCachedFont, setFontCache } = useFontCache({ maxSize: 20 });
 
   const processFont = useCallback(
     async (file: File) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setIsAnalyzing(true);
       setUploadError(null);
 
@@ -40,28 +43,18 @@ export const useFontAnalysis = () => {
       trackEvent('font_uploaded', { fileName: file.name, fileSize: file.size });
 
       try {
-        // 先清理舊字體
-        setCurrentFont((prevFont) => {
-          cleanupFont(prevFont);
-          return null;
-        });
+        cleanupFont(currentFont);
+        setCurrentFont(null);
 
-        // 1️⃣ 檢查快取（性能優化）
         const cachedFont = getCachedFont(file);
-        if (cachedFont) {
-          console.log('✅ 從快取載入字型:', cachedFont.name);
-          trackEvent('cache_hit', { fontName: cachedFont.name });
-          setCurrentFont(cachedFont);
-          return;
-        }
+        if (cachedFont) trackEvent('cache_hit', { fontName: cachedFont.name });
+        else trackEvent('cache_miss', { fileName: file.name });
 
-        trackEvent('cache_miss', { fileName: file.name });
-
-        // 2️⃣ 使用共享 Hook 處理字型
-        const fontDef = await processAndLoadFont(file);
-
-        // 3️⃣ 將結果存入快取
-        setFontCache(file, fontDef);
+        // 快取只儲存分析結果，每次預覽仍需註冊新的字型資源。
+        const { analysis, font: fontDef } = await processAndLoadFont(file, cachedFont ?? undefined);
+        setCurrentFont(fontDef);
+        if (cachedFont) return;
+        setFontCache(file, analysis);
 
         // 4️⃣ 記錄分析完成事件
         const duration = performance.now() - startTime;
@@ -74,9 +67,8 @@ export const useFontAnalysis = () => {
           glyphCount: fontDef.glyphCount,
           tcScore: fontDef.coverage?.tc,
         });
-
-        setCurrentFont(fontDef);
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         console.error(err);
         const errorMessage =
           err instanceof Error ? err.message : '字型檔案解析失敗。請嘗試其他 TTF/OTF/WOFF 檔案。';
@@ -92,25 +84,17 @@ export const useFontAnalysis = () => {
         setUploadError(errorMessage);
         setCurrentFont(null);
       } finally {
+        busyRef.current = false;
         setIsAnalyzing(false);
       }
     },
-    [processAndLoadFont, cleanupFont, getCachedFont, setFontCache]
+    [currentFont, processAndLoadFont, cleanupFont, getCachedFont, setFontCache]
   );
-
-  const clearFont = useCallback(() => {
-    setCurrentFont((prevFont) => {
-      cleanupFont(prevFont);
-      return null;
-    });
-    setUploadError(null);
-  }, [cleanupFont]);
 
   return {
     currentFont,
     isAnalyzing,
     uploadError,
     processFont,
-    clearFont,
   };
 };

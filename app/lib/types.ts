@@ -33,10 +33,9 @@ export interface CoverageInfo {
 /**
  * 字型分析結果主體
  */
-export interface FontDefinition {
+export interface FontAnalysis {
   // 基本信息
   name: string;
-  family: string;
   description?: string;
   isCustom?: boolean;
   glyphCount?: number;
@@ -47,8 +46,8 @@ export interface FontDefinition {
   // 覆蓋率評分 (0-100)
   coverage?: CoverageInfo;
 
-  // 支援的字符範圍（用於快速檢查）
-  supportedChars?: string;
+  // 直接查詢字型字元映射，與語言評分所用的測試字集獨立
+  supportsCharacter: (char: string) => boolean;
 
   // 缺失字符集
   missingTCChars?: string;
@@ -61,6 +60,11 @@ export interface FontDefinition {
   // 統計信息
   totalTCCharsChecked?: number;
   totalCoreCharsChecked?: number;
+}
+
+/** 已在瀏覽器註冊，可用於預覽的字型。 */
+export interface FontDefinition extends FontAnalysis {
+  family: string;
 }
 
 // ============================================================================
@@ -137,7 +141,7 @@ export interface AnalysisState {
  * 快取條目
  */
 export interface CachedFontEntry {
-  fontDef: FontDefinition;
+  fontDef: FontAnalysis;
   timestamp: number;
 }
 
